@@ -1,0 +1,50 @@
+[
+    {
+        "job_id": "JOB001",
+        "company": "Company A",
+        "role": "GenAI Engineer",
+        "location": "Bangalore",
+        "experience_required": "2-4 years",
+        "required_skills": [
+            "Python",
+            "RAG",
+            "LLM",
+            "Prompt Engineering",
+            "REST APIs",
+            "Vector Databases"
+        ],
+        "description": "Looking for a GenAI Engineer to develop RAG applications, integrate LLMs, build APIs and deploy production AI solutions."
+    },
+    {
+        "job_id": "JOB002",
+        "company": "Company B",
+        "role": "Data Engineer",
+        "location": "Bangalore",
+        "experience_required": "2-4 years",
+        "required_skills": [
+            "Python",
+            "SQL",
+            "PySpark",
+            "Databricks",
+            "ETL",
+            "AWS"
+        ],
+        "description": "Looking for a Data Engineer to build scalable ETL pipelines, process large datasets and work with cloud data platforms."
+    },
+    {
+        "job_id": "JOB003",
+        "company": "Company C",
+        "role": "Machine Learning Engineer",
+        "location": "Bangalore",
+        "experience_required": "2-4 years",
+        "required_skills": [
+            "Python",
+            "Machine Learning",
+            "Scikit-learn",
+            "TensorFlow",
+            "SQL",
+            "Model Deployment"
+        ],
+        "description": "Looking for an ML Engineer to develop machine learning models, perform feature engineering and deploy predictive solutions."
+    }
+]
