@@ -1,56 +1,20 @@
-import os
 import json
 
-from pathlib import Path
-from dotenv import load_dotenv
+from crewai import Agent, Task, Crew, Process
 
-from crewai import Agent, Task, Crew, Process, LLM
-
+from config import OUTPUT_DIR, get_llm, load_config, resume_path, safe_filename
 from resume_parser import extract_resume_text
+from top_jobs import select_top_jobs
 
 
-load_dotenv()
+APPS = load_config()["applications"]
 
+resume_text = extract_resume_text(resume_path())
 
-# Configure OpenRouter
-llm = LLM(
-    model="openrouter/openrouter/free",
-    api_key=os.getenv("OPENROUTER_API_KEY"),
-    base_url="https://openrouter.ai/api/v1"
-)
-
-
-# Load original resume
-resume_text = extract_resume_text("data/resume.pdf")
-
-
-# Load candidate profile
-with open(
-    "output/candidate_profile.json",
-    "r",
-    encoding="utf-8"
-) as file:
+with open(OUTPUT_DIR / "candidate_profile.json", "r", encoding="utf-8") as file:
     candidate = json.load(file)
 
 
-# Load evidence-based job scores
-with open(
-    "output/evidence_scored_jobs.json",
-    "r",
-    encoding="utf-8"
-) as file:
-    jobs = json.load(file)
-
-
-# Select the job
-selected_job = jobs[0]
-
-
-print("Selected job:", selected_job["role"])
-print("Company:", selected_job["company"])
-
-
-# Create resume tailoring agent
 resume_agent = Agent(
 
     role="Professional Technical Resume Writer",
@@ -82,92 +46,84 @@ resume_agent = Agent(
     8. If information is missing, explicitly mention it.
     """,
 
-    llm=llm,
+    llm=get_llm(),
 
     verbose=True
 )
 
 
-# Create resume tailoring task
-tailoring_task = Task(
+def tailor_for(job, job_details):
 
-    description=f"""
-    Tailor the candidate's resume for this job.
+    task = Task(
 
-    ORIGINAL RESUME:
-    {resume_text}
+        description=f"""
+        Tailor the candidate's resume for this job.
 
-    CANDIDATE PROFILE:
-    {json.dumps(candidate, indent=2)}
+        ORIGINAL RESUME:
+        {resume_text}
 
-    TARGET JOB:
-    {json.dumps(selected_job, indent=2)}
+        CANDIDATE PROFILE:
+        {json.dumps(candidate, indent=2)}
 
-    Generate the following sections:
+        TARGET JOB (match analysis):
+        {json.dumps(job, indent=2)}
 
-    1. Suggested professional summary.
-    2. Relevant technical skills.
-    3. Rewritten work experience bullet points.
-    4. Relevant project descriptions.
-    5. Missing skills or experience gaps.
-    6. Changes made compared with the original resume.
+        TARGET JOB DESCRIPTION:
+        {job_details.get("description", "")}
 
-    Important:
+        Writing style: {APPS["tone"]}.
 
-    - Use only facts from the original resume.
-    - Prioritize experience relevant to the target job.
-    - Do not add unsupported technologies.
-    - Do not create fictional achievements.
-    - Do not remove important factual information.
-    - Keep the writing professional and concise.
+        Generate the following sections:
 
-    Return the complete tailored resume content.
-    """,
+        1. Suggested professional summary (3 lines, aimed at this role).
+        2. Relevant technical skills, ordered by relevance to this job.
+        3. Rewritten work experience bullet points, most relevant first,
+           using the job description's terminology where it truthfully applies.
+        4. Relevant project descriptions.
+        5. Missing skills or experience gaps, with an honest note on how
+           to address each one in an interview.
+        6. Changes made compared with the original resume.
 
-    expected_output=(
-        "A job-specific tailored resume with "
-        "professional summary, skills, experience "
-        "and projects, followed by a list of changes."
-    ),
+        Important:
 
-    agent=resume_agent
-)
+        - Use only facts from the original resume.
+        - Do not add unsupported technologies.
+        - Do not create fictional achievements.
+        - Do not remove important factual information.
+        """,
 
+        expected_output=(
+            "A job-specific tailored resume with professional summary, "
+            "skills, experience and projects, followed by a list of changes."
+        ),
 
-# Execute the agent
-crew = Crew(
+        agent=resume_agent
+    )
 
-    agents=[resume_agent],
+    crew = Crew(
+        agents=[resume_agent],
+        tasks=[task],
+        process=Process.sequential,
+        verbose=True
+    )
 
-    tasks=[tailoring_task],
-
-    process=Process.sequential,
-
-    verbose=True
-)
-
-
-result = crew.kickoff()
+    return crew.kickoff()
 
 
-# Save tailored resume content
-output_dir = Path("output")
-output_dir.mkdir(exist_ok=True)
+if __name__ == "__main__":
 
-output_file = output_dir / "tailored_resume.txt"
+    out_dir = OUTPUT_DIR / "applications"
+    out_dir.mkdir(parents=True, exist_ok=True)
 
-with open(
-    output_file,
-    "w",
-    encoding="utf-8"
-) as file:
+    for job, details in select_top_jobs():
 
-    file.write(str(result))
+        print(f"\nTailoring resume for: {job['role']} at {job['company']}")
 
+        result = tailor_for(job, details)
 
-print("\n========== TAILORED RESUME ==========\n")
+        output_file = out_dir / (
+            f"resume_{safe_filename(job['company'])}_{safe_filename(job['role'])}.txt"
+        )
+        output_file.write_text(str(result), encoding="utf-8")
 
-print(result)
-
-print("\nTailored resume saved at:")
-print(output_file.resolve())
+        print("\nTailored resume saved at:", output_file.resolve())

@@ -17,7 +17,7 @@ pipeline = [
     "src/application_tracker.py"
 ]
 
-def run_script(script):
+def run_script(script, extra_args=()):
 
     script_path = ROOT / script
 
@@ -26,7 +26,7 @@ def run_script(script):
     print("=" * 60)
 
     result = subprocess.run(
-        [sys.executable, str(script_path)],
+        [sys.executable, str(script_path), *extra_args],
         cwd=ROOT
     )
 
@@ -41,20 +41,23 @@ def main():
 
     print("\nAI JOB SEARCH AUTOMATION STARTED")
 
+    # `python main.py --force` re-analyses the resume even if it hasn't changed
+    force = ["--force"] if "--force" in sys.argv else []
+
     for script in pipeline:
-        run_script(script)
+        run_script(script, force if script.endswith("resume_analyser.py") else ())
 
     print("\n" + "=" * 60)
     print("ALL PIPELINE STEPS COMPLETED SUCCESSFULLY!")
     print("=" * 60)
 
     print("\nCheck the output folder for:")
-    print("- Candidate profile")
-    print("- Live job listings")
-    print("- Job recommendations")
-    print("- Tailored resume")
-    print("- Cover letter")
-    print("- Application tracker")
+    print("- candidate_profile.json        your parsed resume")
+    print("- evidence_scored_jobs.json     every job, ranked for you")
+    print("- job_recommendations.txt       APPLY / CONSIDER / SKIP report")
+    print("- applications/                 tailored resume + cover letter per top job")
+    print("- application_tracker.csv       track your applications")
+    print("\nTweak roles, location, scoring and tone in config/preferences.yaml")
 
 
 if __name__ == "__main__":

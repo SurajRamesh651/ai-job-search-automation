@@ -1,0 +1,97 @@
+# ============================================================
+#  YOUR PERSONAL JOB SEARCH PREFERENCES
+#  Edit this file to change what the pipeline searches for,
+#  how jobs are ranked and how applications are written.
+#  No code changes needed.
+# ============================================================
+
+# --- Where your resume lives -------------------------------
+resume_path: data/resume.pdf
+
+# --- What to search for ------------------------------------
+search:
+  country: in                # Adzuna country code (in, gb, us, ...)
+  locations:
+    - Bangalore
+  # Every role here is searched on Adzuna
+  roles:
+    - GenAI Engineer
+    - AI Engineer
+    - AI Automation Engineer
+    - LLM Engineer
+    - Machine Learning Engineer
+    - Data Scientist
+    - Data Engineer
+  results_per_role: 20
+  max_days_old: 30           # ignore postings older than this
+
+# --- Which jobs to keep ------------------------------------
+filter:
+  # Locations accepted (matched against the job's location text)
+  accepted_locations:
+    - bangalore
+    - bengaluru
+  allow_remote: true
+  # Job title must contain at least one of these
+  role_keywords:
+    - ai engineer
+    - genai
+    - gen ai
+    - generative ai
+    - llm
+    - machine learning
+    - ml engineer
+    - data scientist
+    - data engineer
+    - automation engineer
+    - mlops
+  # Job title must NOT contain any of these (seniority you don't want yet, etc.)
+  exclude_keywords:
+    - intern
+    - principal
+    - director
+    - head of
+    - vp
+  # Companies you never want to see (e.g. current employer)
+  exclude_companies:
+    - Capgemini
+
+# --- How jobs are ranked -----------------------------------
+scoring:
+  # Extra points (0-100 scale) when the job title matches a role you prefer most.
+  # Shown separately from the evidence-based score, so it never hides gaps.
+  preferred_role_bonus: 10
+  preferred_roles:
+    - genai
+    - ai engineer
+    - llm
+    - agent
+    - automation
+  # Skills you specifically want to use in your next role; jobs mentioning
+  # them get a small bonus.
+  wanted_skills:
+    - LLM
+    - RAG
+    - Agents
+    - LangGraph
+  wanted_skill_bonus: 2       # per wanted skill found in the job description
+
+# --- Application materials ---------------------------------
+applications:
+  top_n: 3                     # how many top jobs get a tailored resume + cover letter
+  min_score: 40                # don't write applications for jobs below this score
+  tone: confident, warm and concise, without buzzwords
+  cover_letter_words: [250, 350]
+  # Highlights the cover letter should draw from when relevant.
+  # Keep these factual - they come from your resume.
+  highlights:
+    - GRC compliance chatbot (890 users, 2,145+ conversations, 150+ access requests)
+    - RAG pipeline over 2,000+ internal documents using an MCP-based retrieval approach
+    - Airflow ServiceNow ticket router with min-heap fair allocation (~40% workload reduction)
+    - Python automation merging ~900K SAP GRC records, replacing a 2-3 day manual process
+    - Onsite delivery at Mercedes-Benz R&D India with stakeholders in Germany
+
+# --- LLM ---------------------------------------------------
+llm:
+  model: openrouter/openrouter/free
+  base_url: https://openrouter.ai/api/v1

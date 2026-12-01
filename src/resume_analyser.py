@@ -1,14 +1,29 @@
-import os
-from dotenv import load_dotenv
+import hashlib
+import json
+import sys
 
 from pydantic import BaseModel, Field
-from crewai import Agent, Task, Crew, Process, LLM
+from crewai import Agent, Task, Crew, Process
 
+from config import OUTPUT_DIR, get_llm, resume_path
 from resume_parser import extract_resume_text
 
 
-# Load environment variables
-load_dotenv()
+# Skip the (slow, paid) LLM call when the resume hasn't changed since last run.
+# Pass --force to re-analyse anyway.
+RESUME_FILE = resume_path()
+HASH_FILE = OUTPUT_DIR / ".resume_hash"
+PROFILE_FILE = OUTPUT_DIR / "candidate_profile.json"
+resume_hash = hashlib.sha256(RESUME_FILE.read_bytes()).hexdigest()
+
+if (
+    "--force" not in sys.argv
+    and PROFILE_FILE.exists()
+    and HASH_FILE.exists()
+    and HASH_FILE.read_text().strip() == resume_hash
+):
+    print("Resume unchanged since last analysis - reusing", PROFILE_FILE)
+    sys.exit(0)
 
 
 # Define the structure of our candidate profile
@@ -33,12 +48,7 @@ class CandidateProfile(BaseModel):
     missing_information: list[str] = Field(default_factory=list)
 
 
-# Configure OpenRouter
-llm = LLM(
-    model="openrouter/openrouter/free",
-    api_key=os.getenv("OPENROUTER_API_KEY"),
-    base_url="https://openrouter.ai/api/v1"
-)
+llm = get_llm()
 
 
 # Create Resume Analyst agent
@@ -66,7 +76,7 @@ resume_analyst = Agent(
 
 
 # Read the actual resume
-resume_text = extract_resume_text("data/resume.pdf")
+resume_text = extract_resume_text(RESUME_FILE)
 
 
 # Create the task
@@ -119,11 +129,6 @@ result = crew.kickoff()
 # Display structured result
 print("\n========== STRUCTURED CANDIDATE PROFILE ==========\n")
 
-import json
-from pathlib import Path
-
-print("\n========== STRUCTURED CANDIDATE PROFILE ==========\n")
-
 if result.pydantic:
 
     profile = result.pydantic
@@ -131,12 +136,8 @@ if result.pydantic:
     # Display profile
     print(profile.model_dump_json(indent=4))
 
-    # Create output directory if it doesn't exist
-    output_dir = Path("output")
-    output_dir.mkdir(parents=True, exist_ok=True)
-
-    # Save profile as JSON
-    output_file = output_dir / "candidate_profile.json"
+    OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+    output_file = PROFILE_FILE
 
     with open(output_file, "w", encoding="utf-8") as file:
         json.dump(
@@ -146,6 +147,8 @@ if result.pydantic:
             ensure_ascii=False
         )
 
+    HASH_FILE.write_text(resume_hash)
+
     print("\nSUCCESS: Candidate profile saved!")
     print("File location:", output_file.resolve())
 
@@ -153,3 +156,4 @@ else:
 
     print("Structured output was not returned.")
     print(result.raw)
+    sys.exit(1)

@@ -1,58 +1,18 @@
-import os
 import json
 
-from pathlib import Path
-from dotenv import load_dotenv
+from crewai import Agent, Task, Crew, Process
 
-from crewai import Agent, Task, Crew, Process, LLM
-
-load_dotenv()
+from config import OUTPUT_DIR, get_llm, load_config, safe_filename
+from top_jobs import select_top_jobs
 
 
-# Configure OpenRouter
-llm = LLM(
-    model="openrouter/openrouter/free",
-    api_key=os.getenv("OPENROUTER_API_KEY"),
-    base_url="https://openrouter.ai/api/v1"
-)
+APPS = load_config()["applications"]
+MIN_WORDS, MAX_WORDS = APPS["cover_letter_words"]
 
-
-# Load candidate profile
-with open("output/candidate_profile.json", "r", encoding="utf-8") as file:
+with open(OUTPUT_DIR / "candidate_profile.json", "r", encoding="utf-8") as file:
     candidate = json.load(file)
 
 
-# Load scored jobs
-with open("output/evidence_scored_jobs.json", "r", encoding="utf-8") as file:
-    scored_jobs = json.load(file)
-
-
-# Load original job descriptions
-with open("output/filtered_jobs.json", "r", encoding="utf-8") as file:
-    filtered_jobs = json.load(file)
-
-
-# Select the highest-scoring job
-selected_job = scored_jobs[0]
-
-# Find its complete job description
-job_details = next(
-    (
-        job for job in filtered_jobs
-        if job.get("job_id") == selected_job.get("job_id")
-    ),
-    None
-)
-
-if not job_details:
-    raise ValueError("Original job description not found.")
-
-
-print("Selected role:", selected_job["role"])
-print("Company:", selected_job["company"])
-
-
-# Create cover letter agent
 cover_letter_agent = Agent(
 
     role="Professional Cover Letter Writer",
@@ -73,82 +33,83 @@ cover_letter_agent = Agent(
     Avoid generic and repetitive statements.
     """,
 
-    llm=llm,
+    llm=get_llm(),
 
     verbose=True
 )
 
 
-# Create cover letter task
-cover_letter_task = Task(
-
-    description=f"""
-    Write a professional cover letter for this job.
-
-    CANDIDATE PROFILE:
-    {json.dumps(candidate, indent=2)}
-
-    JOB DETAILS:
-    {json.dumps(job_details, indent=2)}
-
-    JOB MATCH ANALYSIS:
-    {json.dumps(selected_job, indent=2)}
-
-    Requirements:
-
-    1. Address the company and role.
-    2. Introduce the candidate naturally.
-    3. Highlight relevant AI and GenAI experience.
-    4. Mention the SAP/GRC RAG chatbot where relevant.
-    5. Highlight Python and automation experience.
-    6. Connect actual candidate experience to job requirements.
-    7. Mention relevant achievements and metrics.
-    8. Close professionally.
-
-    Important:
-    - Do not invent recruiter names.
-    - Do not invent qualifications.
-    - Do not claim skills absent from the profile.
-    - Do not invent company-specific information.
-    - Keep the letter between 250 and 350 words.
-    - Use natural, human-like language.
-    """,
-
-    expected_output="A personalized professional cover letter.",
-
-    agent=cover_letter_agent
-)
+highlights = "\n".join(f"- {h}" for h in APPS["highlights"]) or "- (none provided)"
 
 
-# Execute agent
-crew = Crew(
-    agents=[cover_letter_agent],
-    tasks=[cover_letter_task],
-    process=Process.sequential,
-    verbose=True
-)
+def write_letter(job, job_details):
 
-result = crew.kickoff()
+    task = Task(
+
+        description=f"""
+        Write a cover letter for this job.
+
+        CANDIDATE PROFILE:
+        {json.dumps(candidate, indent=2)}
+
+        JOB DETAILS:
+        {json.dumps(job_details, indent=2)}
+
+        JOB MATCH ANALYSIS:
+        {json.dumps(job, indent=2)}
+
+        THE CANDIDATE'S KEY HIGHLIGHTS (pick the 2-3 most relevant
+        to THIS job; do not list them all):
+        {highlights}
+
+        Requirements:
+
+        1. Address the company and role by name.
+        2. Open with why this specific role fits the candidate's work,
+           not a generic "I am writing to apply".
+        3. Connect the chosen highlights directly to the job's requirements.
+        4. If there are missing skills, briefly and honestly show how
+           adjacent experience transfers - do not claim the skill.
+        5. Close professionally with the candidate's name.
+
+        Important:
+        - Tone: {APPS["tone"]}.
+        - Do not invent recruiter names.
+        - Do not invent qualifications.
+        - Do not claim skills absent from the profile.
+        - Do not invent company-specific information.
+        - Keep the letter between {MIN_WORDS} and {MAX_WORDS} words.
+        """,
+
+        expected_output="A personalized professional cover letter.",
+
+        agent=cover_letter_agent
+    )
+
+    crew = Crew(
+        agents=[cover_letter_agent],
+        tasks=[task],
+        process=Process.sequential,
+        verbose=True
+    )
+
+    return crew.kickoff()
 
 
-# Save cover letter
-output_dir = Path("output")
-output_dir.mkdir(exist_ok=True)
+if __name__ == "__main__":
 
-company = selected_job.get("company", "company")
-safe_company = "".join(
-    character if character.isalnum() else "_"
-    for character in company
-)
+    out_dir = OUTPUT_DIR / "applications"
+    out_dir.mkdir(parents=True, exist_ok=True)
 
-output_file = output_dir / f"cover_letter_{safe_company}.txt"
+    for job, details in select_top_jobs():
 
-with open(output_file, "w", encoding="utf-8") as file:
-    file.write(str(result))
+        print(f"\nWriting cover letter for: {job['role']} at {job['company']}")
 
+        result = write_letter(job, details)
 
-print("\n========== GENERATED COVER LETTER ==========\n")
+        output_file = out_dir / (
+            f"cover_letter_{safe_filename(job['company'])}_{safe_filename(job['role'])}.txt"
+        )
+        output_file.write_text(str(result), encoding="utf-8")
 
-print(result)
-
-print("\nSaved at:", output_file.resolve())
+        print("\nSaved at:", output_file.resolve())

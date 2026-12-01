@@ -1,81 +1,76 @@
 import json
-from pathlib import Path
+from collections import Counter
 
-# Load live jobs
-input_file = Path("output/live_jobs.json")
-
-with open(input_file, "r", encoding="utf-8") as file:
-    jobs = json.load(file)
-
-print("Total jobs before filtering:", len(jobs))
+from config import OUTPUT_DIR, load_config
 
 
-def is_valid_job(job):
+FILTER = load_config()["filter"]
 
-    # Check whether essential information exists
-    if not job.get("role"):
-        return False
+ACCEPTED_LOCATIONS = [loc.lower() for loc in FILTER["accepted_locations"]]
+ROLE_KEYWORDS = [kw.lower() for kw in FILTER["role_keywords"]]
+EXCLUDE_KEYWORDS = [kw.lower() for kw in FILTER["exclude_keywords"]]
+EXCLUDE_COMPANIES = [c.lower() for c in FILTER["exclude_companies"]]
 
-    if not job.get("company"):
-        return False
 
-    if not job.get("application_url"):
-        return False
+def rejection_reason(job):
+    """Return why a job is rejected, or None if it should be kept."""
 
-    # Check whether the job is in Bangalore
+    if not job.get("role") or not job.get("company") or not job.get("application_url"):
+        return "missing details"
+
+    role = job["role"].lower()
+    company = job["company"].lower()
     location = (job.get("location") or "").lower()
+    description = (job.get("description") or "").lower()
 
-    if "bangalore" not in location and "bengaluru" not in location:
-        return False
+    is_remote = FILTER["allow_remote"] and (
+        "remote" in location or "remote" in role or "work from home" in description
+    )
 
-    # Remove irrelevant roles
-    role = job.get("role", "").lower()
+    if not is_remote and not any(loc in location for loc in ACCEPTED_LOCATIONS):
+        return "location"
 
-    relevant_keywords = [
-        "ai engineer",
-        "genai",
-        "machine learning",
-        "data scientist",
-        "data engineer"
-    ]
+    if any(excluded in company for excluded in EXCLUDE_COMPANIES):
+        return "excluded company"
 
-    if not any(keyword in role for keyword in relevant_keywords):
-        return False
+    if any(excluded in role for excluded in EXCLUDE_KEYWORDS):
+        return "excluded title keyword"
 
-    return True
+    if not any(keyword in role for keyword in ROLE_KEYWORDS):
+        return "irrelevant role"
 
-
-# Filter jobs
-filtered_jobs = [
-    job for job in jobs
-    if is_valid_job(job)
-]
-
-# Remove duplicates using job ID
-unique_jobs = {}
-
-for job in filtered_jobs:
-    job_id = job.get("job_id")
-
-    if job_id:
-        unique_jobs[job_id] = job
-
-final_jobs = list(unique_jobs.values())
+    return None
 
 
-# Save filtered jobs
-output_dir = Path("output")
-output_dir.mkdir(exist_ok=True)
+if __name__ == "__main__":
 
-output_file = output_dir / "filtered_jobs.json"
+    with open(OUTPUT_DIR / "live_jobs.json", "r", encoding="utf-8") as file:
+        jobs = json.load(file)
 
-with open(output_file, "w", encoding="utf-8") as file:
-    json.dump(final_jobs, file, indent=4, ensure_ascii=False)
+    reasons = Counter()
+    unique_jobs = {}
 
+    for job in jobs:
+        reason = rejection_reason(job)
+        if reason:
+            reasons[reason] += 1
+            continue
+        # Same role re-posted by the same company under a new ID counts once
+        key = (job["company"].strip().lower(), job["role"].strip().lower())
+        if key in unique_jobs:
+            reasons["duplicate posting"] += 1
+        else:
+            unique_jobs[key] = job
 
-print("\n========== FILTER SUMMARY ==========")
-print("Original jobs:", len(jobs))
-print("After filtering:", len(filtered_jobs))
-print("Unique jobs:", len(final_jobs))
-print("Saved to:", output_file.resolve())
-print("Job filter script started!")
+    final_jobs = list(unique_jobs.values())
+
+    output_file = OUTPUT_DIR / "filtered_jobs.json"
+    with open(output_file, "w", encoding="utf-8") as file:
+        json.dump(final_jobs, file, indent=4, ensure_ascii=False)
+
+    print("\n========== FILTER SUMMARY ==========")
+    print("Original jobs:", len(jobs))
+    print("Kept:", len(final_jobs))
+    for reason, count in reasons.most_common():
+        print(f"  Removed ({reason}): {count}")
+    print("Saved to:", output_file.resolve())

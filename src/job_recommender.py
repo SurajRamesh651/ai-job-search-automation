@@ -1,26 +1,18 @@
-import os
 import json
 
-from pathlib import Path
-from dotenv import load_dotenv
+from crewai import Agent, Task, Crew, Process
 
-from crewai import Agent, Task, Crew, Process, LLM
+from config import OUTPUT_DIR, get_llm, load_config
 
-
-load_dotenv()
+PREFS = load_config()
 
 
-# Configure OpenRouter
-llm = LLM(
-    model="openrouter/openrouter/free",
-    api_key=os.getenv("OPENROUTER_API_KEY"),
-    base_url="https://openrouter.ai/api/v1"
-)
+llm = get_llm()
 
 
 # Load candidate profile
 with open(
-    "output/candidate_profile.json",
+    OUTPUT_DIR / "candidate_profile.json",
     "r",
     encoding="utf-8"
 ) as file:
@@ -30,7 +22,7 @@ with open(
 
 # Load evidence-based scores
 with open(
-    "output/evidence_scored_jobs.json",
+    OUTPUT_DIR / "evidence_scored_jobs.json",
     "r",
     encoding="utf-8"
 ) as file:
@@ -81,7 +73,13 @@ recommendation_task = Task(
     CANDIDATE PROFILE:
     {json.dumps(candidate, indent=2)}
 
-    JOB LISTINGS:
+    CANDIDATE'S PERSONAL PREFERENCES:
+    - Target roles: {", ".join(PREFS["search"]["roles"])}
+    - Most preferred: {", ".join(PREFS["scoring"]["preferred_roles"])}
+    - Skills they want to use next: {", ".join(PREFS["scoring"]["wanted_skills"])}
+
+    JOB LISTINGS (ranked by priority_score = evidence match_score
+    plus a small bonus for the candidate's preferences):
     {json.dumps(jobs[:10], indent=2)}
 
     For each job, provide:
@@ -100,7 +98,8 @@ recommendation_task = Task(
     - Use only the supplied candidate profile and job data.
     - Do not change the calculated match score.
     - Explain when evidence is insufficient.
-    - Prioritise relevant AI and GenAI opportunities.
+    - Say how well each job fits the candidate's stated preferences.
+    - Finish with a short "Top 3 to apply this week" list.
 
     Return clear, structured recommendations.
     """,
@@ -131,10 +130,9 @@ result = crew.kickoff()
 
 
 # Save recommendations
-output_dir = Path("output")
-output_dir.mkdir(exist_ok=True)
+OUTPUT_DIR.mkdir(exist_ok=True)
 
-output_file = output_dir / "job_recommendations.txt"
+output_file = OUTPUT_DIR / "job_recommendations.txt"
 
 with open(
     output_file,
